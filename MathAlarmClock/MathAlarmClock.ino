@@ -3,7 +3,8 @@
 //
 // Keys on the clock screen:
 //   A = set alarm   B = alarm on/off   C = settings   D = test alarm
-// Settings:               1 = choose ringtone, 2 = set clock manually, D = back
+// Settings:               1 = choose ringtone, 2 = set clock manually, 3 = volume, D = back
+// Volume:                 A = louder, B = quieter, C = play/stop, # = save, D = cancel
 // Choosing a ringtone:    A = next, B = previous, C = play/stop, # = save, D = cancel
 // While entering a time:  digits = HHMM, A = AM/PM, * = backspace, # = save, D = cancel
 // While ringing:          digits = answer, * = backspace, # = submit
@@ -13,6 +14,7 @@
 #include <LiquidCrystal_I2C.h>
 #include <Preferences.h>
 #include <WiFi.h>
+#include <math.h>
 #include <Wire.h>
 #include <sys/time.h>
 #include <time.h>
@@ -63,6 +65,7 @@ enum class Mode {
   Clock,
   Settings,
   PickRingtone,
+  PickVolume,
   SetAlarm,
   SetClock,
   Ringing,
@@ -91,6 +94,8 @@ unsigned long messageUntilMs = 0;
 // Ringtones
 int ringtoneIndex = 0;  // saved choice
 int pickIndex = 0;      // choice on the ringtone screen
+int volume = DEFAULT_VOLUME;      // saved volume, 1-10
+int pickVolume = DEFAULT_VOLUME;  // volume on the volume screen
 char ringtoneNames[RINGTONE_COUNT][MAX_RINGTONE_NAME + 1];
 Ringtone melody;        // the melody currently loaded for playback
 bool melodyPlaying = false;
@@ -147,18 +152,26 @@ void saveAlarm() {
 // ---------------------------------------------------------------------------
 
 const uint8_t SPEAKER_RESOLUTION_BITS = 10;
-// A square wave is loudest at 50% duty (512 of 1024).
-const uint32_t SPEAKER_DUTY = 512UL * constrain(SPEAKER_VOLUME, 1, 10) / 10;
+uint32_t speakerDuty = 512;
+uint16_t currentFreq = 1;  // 1 forces the next speakerTone() call to write
+
+// A square wave is loudest at 50% duty (512 of 1024). Its loudness follows
+// sin(pi * duty), so this picks the duty that gives about 3 dB per step.
+void setVolume(int level) {
+  level = constrain(level, 1, 10);
+  double amplitude = pow(10.0, -(10 - level) * 3.0 / 20.0);
+  speakerDuty = (uint32_t)lround(1024.0 * asin(amplitude) / M_PI);
+  currentFreq = 1;  // apply to the note that is playing now
+}
 
 void speakerTone(uint16_t freq) {
-  static uint16_t current = 1;  // forces the first call to write
-  if (freq == current) return;
-  current = freq;
+  if (freq == currentFreq) return;
+  currentFreq = freq;
   if (freq == 0) {
     ledcWrite(SPEAKER_PIN, 0);
   } else {
     ledcChangeFrequency(SPEAKER_PIN, freq, SPEAKER_RESOLUTION_BITS);
-    ledcWrite(SPEAKER_PIN, SPEAKER_DUTY);
+    ledcWrite(SPEAKER_PIN, speakerDuty);
   }
 }
 
@@ -346,6 +359,25 @@ void handleRingtoneKey(char key) {
   }
 }
 
+void handleVolumeKey(char key) {
+  if (key == 'A' || key == 'B') {
+    pickVolume = constrain(pickVolume + (key == 'A' ? 1 : -1), 1, 10);
+    setVolume(pickVolume);
+  } else if (key == 'C') {
+    if (melodyPlaying) stopMelody();
+    else startMelody(ringtoneIndex);
+  } else if (key == '#' || key == 'D') {
+    if (key == '#') {
+      volume = pickVolume;
+      prefs.putUChar("volume", volume);
+      Serial.printf("Volume set to %d\n", volume);
+    }
+    setVolume(volume);  // D puts the old volume back
+    stopMelody();
+    mode = Mode::Clock;
+  }
+}
+
 void handleKey(char key) {
   Serial.printf("Key: %c\n", key);
   switch (mode) {
@@ -362,10 +394,17 @@ void handleKey(char key) {
         pickIndex = ringtoneIndex;
         mode = Mode::PickRingtone;
       } else if (key == '2') beginEntry(Mode::SetClock);
+      else if (key == '3') {
+        pickVolume = volume;
+        mode = Mode::PickVolume;
+      }
       else if (key == 'D') mode = Mode::Clock;
       break;
     case Mode::PickRingtone:
       handleRingtoneKey(key);
+      break;
+    case Mode::PickVolume:
+      handleVolumeKey(key);
       break;
     case Mode::SetAlarm:
     case Mode::SetClock:
@@ -427,7 +466,7 @@ void draw() {
       break;
 
     case Mode::Settings:
-      showLine(0, "1 Ringtone");
+      showLine(0, "1 Ringtone 3 Vol");
       showLine(1, "2 Set clock");
       break;
 
@@ -436,6 +475,12 @@ void draw() {
       snprintf(line, sizeof(line), "%d/%d A/B C:%s", pickIndex + 1, RINGTONE_COUNT,
                melodyPlaying ? "stop" : "play");
       showLine(1, line);
+      break;
+
+    case Mode::PickVolume:
+      snprintf(line, sizeof(line), "Volume: %d/10", pickVolume);
+      showLine(0, line);
+      showLine(1, melodyPlaying ? "A+ B- C:stop #OK" : "A+ B- C:play #OK");
       break;
 
     case Mode::SetAlarm:
@@ -511,6 +556,8 @@ void setup() {
   alarmHour = prefs.getUChar("hour", 7);
   alarmMinute = prefs.getUChar("minute", 0);
   alarmEnabled = prefs.getBool("enabled", false);
+  volume = constrain(prefs.getUChar("volume", DEFAULT_VOLUME), 1, 10);
+  setVolume(volume);
   ringtoneIndex = prefs.getUChar("ringtone", 0);
   if (ringtoneIndex >= RINGTONE_COUNT) ringtoneIndex = 0;  // list got shorter
 
@@ -527,6 +574,10 @@ void setup() {
   if (wifiConfigured) {
     WiFi.mode(WIFI_STA);
     WiFi.setAutoReconnect(true);
+    // WiFi power saving wakes the radio in short bursts. Each burst dips the
+    // 5V supply, which the speaker picks up as a faint tick. Keeping the
+    // radio awake makes the current draw steady (costs about 0.5 W).
+    WiFi.setSleep(false);
     WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
     configTzTime(TIMEZONE, NTP_SERVER_1, NTP_SERVER_2);  // keeps re-syncing
   } else {

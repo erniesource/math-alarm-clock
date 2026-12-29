@@ -100,7 +100,8 @@ After uploading, unplug from the computer and plug the board into any USB charge
 | Screen | Keys |
 |---|---|
 | Clock | `A` set alarm, `B` alarm on/off, `C` settings, `D` test the alarm |
-| Settings | `1` choose ringtone, `2` set the clock by hand, `D` back |
+| Settings | `1` choose ringtone, `2` set the clock by hand, `3` volume, `D` back |
+| Volume | `A` louder, `B` quieter, `C` play/stop a preview, `#` save, `D` cancel |
 | Choosing a ringtone | `A` next, `B` previous, `C` play/stop a preview, `#` save, `D` cancel |
 | Setting a time | Type 4 digits as HHMM (for example `0630`), `A` switches AM/PM, `*` backspace, `#` save, `D` cancel |
 | Ringing | Type the answer, `*` backspace, `#` submit. All other keys are ignored. |
@@ -121,7 +122,7 @@ The melodies are stored as text in the RTTTL format (the old Nokia ringtone form
 
 The part before the first `:` is the name shown on the LCD (up to 16 characters). Each song can have up to 128 notes. If a ringtone has a typo, it shows up in the menu as "#N is broken", and the alarm plays Classic Beep instead, so the alarm is never silent.
 
-The volume stays the same the whole time the alarm rings. To change it, set `SPEAKER_VOLUME` (1 to 10) in `config.h`.
+The volume stays the same the whole time the alarm rings. Change it with `C`, `3` (1 to 10, default 10). It is saved in flash. You can't change the volume while the alarm is ringing.
 
 ## Troubleshooting
 
@@ -129,6 +130,7 @@ The volume stays the same the whole time the alarm rings. To change it, set `SPE
 - **LCD shows nothing at all:** check SDA/SCL. The Arduino Serial Monitor (115200 baud) prints the LCD address it found.
 - **Wrong keys come up:** the keypad cable might be reversed. Flip the 8 wires, or change the pin order in `config.h`. The Serial Monitor prints every key press.
 - **No sound:** check the transistor is the S8050 and its legs are the right way round. The blue LED on the board should flicker while a melody plays. If it does, the problem is in the speaker circuit.
+- **Faint ticking from the speaker:** the sketch keeps WiFi power saving off to prevent this. Power the board from a USB charger rather than a laptop, since laptop USB power is often noisier.
 - **Stuck on "Connecting WiFi":** check `secrets.h`. The ESP32 only supports 2.4 GHz WiFi.
 
 ## Tests
