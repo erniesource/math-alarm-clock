@@ -574,10 +574,6 @@ void setup() {
   if (wifiConfigured) {
     WiFi.mode(WIFI_STA);
     WiFi.setAutoReconnect(true);
-    // WiFi power saving wakes the radio in short bursts. Each burst dips the
-    // 5V supply, which the speaker picks up as a faint tick. Keeping the
-    // radio awake makes the current draw steady (costs about 0.5 W).
-    WiFi.setSleep(false);
     WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
     configTzTime(TIMEZONE, NTP_SERVER_1, NTP_SERVER_2);  // keeps re-syncing
   } else {
