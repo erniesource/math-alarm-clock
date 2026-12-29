@@ -30,6 +30,7 @@ An alarm clock that only stops ringing when you solve a math problem on the keyp
 - **Transistor:** the kit has two transistors that look the same. Read the text on the flat face: you want **S8050** (NPN), not S8550. With the flat face toward you and the legs pointing down, the legs are **E B C** (emitter, base, collector) from left to right.
 - **Diode:** the end with the grey stripe is the cathode. It must face **5V** (see the circuit below). If it's backwards it shorts 5V through the transistor.
 - **Capacitor:** the stripe on the side marks the **−** leg, which is also the shorter leg. The − leg goes to GND.
+- **Speaker:** it should never get warm. If it does, unplug the board right away: current is flowing through it all the time, usually because the transistor's right leg (C) is connected to GND.
 
 ## Wiring
 
@@ -61,20 +62,27 @@ Hold the keypad with the keys facing you and the cable at the bottom. The 8 pins
 
 ### Speaker circuit
 
-This is the same circuit as Freenove's tutorial (Chapter 29, "Play SD card music"), with GPIO 2 instead of GPIO 14. The transistor works as a switch so the ESP32 pin doesn't have to power the speaker directly.
+This is based on Freenove's tutorial (Chapter 29, "Play SD card music"), with GPIO 2 instead of GPIO 14. The transistor works as a switch so the ESP32 pin doesn't have to power the speaker directly.
 
 ```
 GPIO 2 ──[1 kΩ]── B (S8050 middle leg)
-                  E (S8050 left leg)  ─────────────── GND
+                  E (S8050 left leg)  ── GND
                   C (S8050 right leg) ──┬── speaker wire 2
-                                        ├── diode plain end
-                                        └── capacitor + (long leg)
+                                        └── diode plain end
 5V ───────────────────────────────┬──────── speaker wire 1
                                   └──────── diode striped end
-GND ─────────────────────────────────────── capacitor − (striped side)
 ```
 
+The right leg (C) connects **only** to the speaker and the diode. Never connect it to GND: that puts the speaker straight across 5V and it gets very hot.
+
 The speaker works either way round. The board's blue LED is also on GPIO 2, so it flickers while a melody plays.
+
+### LCD power capacitor
+
+Freenove's circuit puts the 10 µF capacitor in the speaker circuit. Here it goes next to the LCD instead, which stops the speaker ticking each time the screen updates:
+
+- **+ leg** (longer) in the same breadboard row as the LCD's VDD/VCC wire
+- **− leg** (striped side) in the same row as the LCD's GND wire
 
 ## Software setup (one time, on your computer)
 
@@ -130,7 +138,7 @@ The volume stays the same the whole time the alarm rings. Change it with `C`, `3
 - **LCD shows nothing at all:** check SDA/SCL. The Arduino Serial Monitor (115200 baud) prints the LCD address it found.
 - **Wrong keys come up:** the keypad cable might be reversed. Flip the 8 wires, or change the pin order in `config.h`. The Serial Monitor prints every key press.
 - **No sound:** check the transistor is the S8050 and its legs are the right way round. The blue LED on the board should flicker while a melody plays. If it does, the problem is in the speaker circuit.
-- **Faint ticking from the speaker:** the sketch keeps WiFi power saving off to prevent this. Power the board from a USB charger rather than a laptop, since laptop USB power is often noisier.
+- **Faint ticking from the speaker each time the screen changes:** make sure the 10 µF capacitor is next to the LCD (see "LCD power capacitor") and not in the speaker circuit. Also check the speaker isn't warm, which means the wiring is wrong.
 - **Stuck on "Connecting WiFi":** check `secrets.h`. The ESP32 only supports 2.4 GHz WiFi.
 
 ## Tests
