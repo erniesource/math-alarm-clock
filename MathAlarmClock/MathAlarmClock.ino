@@ -2,7 +2,9 @@
 // The alarm only stops when you solve a math problem on the keypad.
 //
 // Keys on the clock screen:
-//   A = set alarm   B = alarm on/off   C = set clock manually   D = test alarm
+//   A = set alarm   B = alarm on/off   C = settings   D = test alarm
+// Settings:               1 = choose ringtone, 2 = set clock manually, D = back
+// Choosing a ringtone:    A = next, B = previous, C = play/stop, # = save, D = cancel
 // While entering a time:  digits = HHMM, A = AM/PM, * = backspace, # = save, D = cancel
 // While ringing:          digits = answer, * = backspace, # = submit
 
@@ -17,6 +19,8 @@
 
 #include "config.h"
 #include "math_problem.h"
+#include "ringtone.h"
+#include "ringtones.h"
 
 #if __has_include("secrets.h")
 #include "secrets.h"
@@ -55,7 +59,16 @@ uint8_t divideGlyph[8] = {0b00000, 0b00100, 0b00000, 0b11111,
 // State
 // ---------------------------------------------------------------------------
 
-enum class Mode { Clock, SetAlarm, SetClock, Ringing, WrongAnswer, Correct };
+enum class Mode {
+  Clock,
+  Settings,
+  PickRingtone,
+  SetAlarm,
+  SetClock,
+  Ringing,
+  WrongAnswer,
+  Correct
+};
 Mode mode = Mode::Clock;
 
 int alarmHour = 7;  // 0-23
@@ -73,8 +86,17 @@ unsigned long invalidUntilMs = 0;
 MathProblem problem;
 char answer[5];
 int answerLen = 0;
-unsigned long ringStartMs = 0;
 unsigned long messageUntilMs = 0;
+
+// Ringtones
+int ringtoneIndex = 0;  // saved choice
+int pickIndex = 0;      // choice on the ringtone screen
+char ringtoneNames[RINGTONE_COUNT][MAX_RINGTONE_NAME + 1];
+Ringtone melody;        // the melody currently loaded for playback
+bool melodyPlaying = false;
+bool melodyRepeatPause = false;
+int noteIndex = 0;
+unsigned long noteStartMs = 0;
 
 const bool wifiConfigured = strlen(WIFI_SSID) > 0;
 
@@ -114,22 +136,78 @@ void showLine(int row, const char *text) {
   lcd->print(padded);
 }
 
-void setBuzzer(bool on) {
-  static bool isOn = false;
-  if (on == isOn) return;
-  isOn = on;
-#if BUZZER_PASSIVE
-  if (on) tone(BUZZER_PIN, PASSIVE_BUZZER_FREQ_HZ);
-  else noTone(BUZZER_PIN);
-#else
-  digitalWrite(BUZZER_PIN, on ? HIGH : LOW);
-#endif
-}
-
 void saveAlarm() {
   prefs.putUChar("hour", alarmHour);
   prefs.putUChar("minute", alarmMinute);
   prefs.putBool("enabled", alarmEnabled);
+}
+
+// ---------------------------------------------------------------------------
+// Speaker and melody player
+// ---------------------------------------------------------------------------
+
+const uint8_t SPEAKER_RESOLUTION_BITS = 10;
+// A square wave is loudest at 50% duty (512 of 1024).
+const uint32_t SPEAKER_DUTY = 512UL * constrain(SPEAKER_VOLUME, 1, 10) / 10;
+
+void speakerTone(uint16_t freq) {
+  static uint16_t current = 1;  // forces the first call to write
+  if (freq == current) return;
+  current = freq;
+  if (freq == 0) {
+    ledcWrite(SPEAKER_PIN, 0);
+  } else {
+    ledcChangeFrequency(SPEAKER_PIN, freq, SPEAKER_RESOLUTION_BITS);
+    ledcWrite(SPEAKER_PIN, SPEAKER_DUTY);
+  }
+}
+
+// Loads a ringtone. Falls back to the first one if the text is broken, so
+// the alarm can never be silent.
+void startMelody(int index) {
+  if (index < 0 || index >= RINGTONE_COUNT || !parseRtttl(RINGTONES[index], melody)) {
+    Serial.printf("Ringtone %d is broken, using %s\n", index, ringtoneNames[0]);
+    parseRtttl(RINGTONES[0], melody);
+  }
+  noteIndex = 0;
+  noteStartMs = millis();
+  melodyRepeatPause = false;
+  melodyPlaying = true;
+}
+
+void stopMelody() {
+  melodyPlaying = false;
+  speakerTone(0);
+}
+
+// Called every loop. Plays each note for 90% of its length with a short gap
+// so repeated notes are distinct, then repeats the melody after a pause.
+void updateMelody() {
+  if (!melodyPlaying || melody.count == 0) {
+    speakerTone(0);
+    return;
+  }
+  unsigned long now = millis();
+  if (melodyRepeatPause) {
+    if (now - noteStartMs < RINGTONE_REPEAT_PAUSE_MS) {
+      speakerTone(0);
+      return;
+    }
+    melodyRepeatPause = false;
+    noteIndex = 0;
+    noteStartMs = now;
+  }
+  if (now - noteStartMs >= melody.notes[noteIndex].ms) {
+    noteIndex++;
+    noteStartMs = now;
+    if (noteIndex >= melody.count) {
+      melodyRepeatPause = true;
+      speakerTone(0);
+      return;
+    }
+  }
+  const Note &note = melody.notes[noteIndex];
+  speakerTone(now - noteStartMs < note.ms * 9UL / 10 ? note.freq : 0);
 }
 
 // ---------------------------------------------------------------------------
@@ -145,8 +223,8 @@ void newProblem() {
 
 void startRinging() {
   if (mode == Mode::Ringing || mode == Mode::WrongAnswer) return;
-  ringStartMs = millis();
   mode = Mode::Ringing;
+  startMelody(ringtoneIndex);  // replaces any ringtone preview
   newProblem();
 }
 
@@ -158,24 +236,6 @@ void checkAlarm() {
   if (key == lastTriggerKey) return;
   lastTriggerKey = key;
   startRinging();
-}
-
-// Beeps get faster the longer the alarm rings.
-void updateBuzzer() {
-  if (mode != Mode::Ringing && mode != Mode::WrongAnswer) {
-    setBuzzer(false);
-    return;
-  }
-  unsigned long elapsed = millis() - ringStartMs;
-  unsigned long period, onTime;
-  if (elapsed < 60000UL) {
-    period = 1000; onTime = 200;
-  } else if (elapsed < 180000UL) {
-    period = 500; onTime = 200;
-  } else {
-    period = 200; onTime = 100;
-  }
-  setBuzzer(elapsed % period < onTime);
 }
 
 // ---------------------------------------------------------------------------
@@ -258,13 +318,32 @@ void handleRingingKey(char key) {
   } else if (key == '#' && answerLen > 0) {
     if (atoi(answer) == problem.answer) {
       mode = Mode::Correct;
-      setBuzzer(false);
+      stopMelody();
     } else {
-      mode = Mode::WrongAnswer;  // buzzer keeps going
+      mode = Mode::WrongAnswer;  // melody keeps playing
     }
     messageUntilMs = millis() + (mode == Mode::Correct ? CORRECT_MESSAGE_MS : WRONG_MESSAGE_MS);
   }
   // A, B, C, D do nothing while ringing: no way out except the right answer.
+}
+
+void handleRingtoneKey(char key) {
+  if (key == 'A' || key == 'B') {
+    pickIndex = (pickIndex + (key == 'A' ? 1 : RINGTONE_COUNT - 1)) % RINGTONE_COUNT;
+    if (melodyPlaying) startMelody(pickIndex);  // keep previewing the new one
+  } else if (key == 'C') {
+    if (melodyPlaying) stopMelody();
+    else startMelody(pickIndex);
+  } else if (key == '#') {
+    ringtoneIndex = pickIndex;
+    prefs.putUChar("ringtone", ringtoneIndex);
+    Serial.printf("Ringtone set to %s\n", ringtoneNames[ringtoneIndex]);
+    stopMelody();
+    mode = Mode::Clock;
+  } else if (key == 'D') {
+    stopMelody();
+    mode = Mode::Clock;
+  }
 }
 
 void handleKey(char key) {
@@ -275,8 +354,18 @@ void handleKey(char key) {
       else if (key == 'B') {
         alarmEnabled = !alarmEnabled;
         saveAlarm();
-      } else if (key == 'C') beginEntry(Mode::SetClock);
+      } else if (key == 'C') mode = Mode::Settings;
       else if (key == 'D') startRinging();
+      break;
+    case Mode::Settings:
+      if (key == '1') {
+        pickIndex = ringtoneIndex;
+        mode = Mode::PickRingtone;
+      } else if (key == '2') beginEntry(Mode::SetClock);
+      else if (key == 'D') mode = Mode::Clock;
+      break;
+    case Mode::PickRingtone:
+      handleRingtoneKey(key);
       break;
     case Mode::SetAlarm:
     case Mode::SetClock:
@@ -326,7 +415,7 @@ void draw() {
       } else if (wifiConfigured) {
         showLine(0, "Getting time...");
       } else {
-        showLine(0, "C = set clock");
+        showLine(0, "C,2 = set clock");
       }
       if (alarmEnabled) {
         snprintf(line, sizeof(line), "Alarm %2d:%02d %s", to12h(alarmHour),
@@ -335,6 +424,18 @@ void draw() {
       } else {
         showLine(1, "Alarm off");
       }
+      break;
+
+    case Mode::Settings:
+      showLine(0, "1 Ringtone");
+      showLine(1, "2 Set clock");
+      break;
+
+    case Mode::PickRingtone:
+      showLine(0, ringtoneNames[pickIndex]);
+      snprintf(line, sizeof(line), "%d/%d A/B C:%s", pickIndex + 1, RINGTONE_COUNT,
+               melodyPlaying ? "stop" : "play");
+      showLine(1, line);
       break;
 
     case Mode::SetAlarm:
@@ -393,10 +494,8 @@ uint8_t findLcdAddress() {
 void setup() {
   Serial.begin(115200);
 
-#if !BUZZER_PASSIVE
-  pinMode(BUZZER_PIN, OUTPUT);
-  digitalWrite(BUZZER_PIN, LOW);
-#endif
+  ledcAttach(SPEAKER_PIN, 2000, SPEAKER_RESOLUTION_BITS);
+  speakerTone(0);
 
   Wire.begin(LCD_SDA_PIN, LCD_SCL_PIN);
   uint8_t addr = findLcdAddress();
@@ -412,6 +511,18 @@ void setup() {
   alarmHour = prefs.getUChar("hour", 7);
   alarmMinute = prefs.getUChar("minute", 0);
   alarmEnabled = prefs.getBool("enabled", false);
+  ringtoneIndex = prefs.getUChar("ringtone", 0);
+  if (ringtoneIndex >= RINGTONE_COUNT) ringtoneIndex = 0;  // list got shorter
+
+  // Ringtone names for the menu (parsing also checks each one is valid).
+  for (int i = 0; i < RINGTONE_COUNT; i++) {
+    if (parseRtttl(RINGTONES[i], melody)) {
+      strcpy(ringtoneNames[i], melody.name);
+    } else {
+      snprintf(ringtoneNames[i], sizeof(ringtoneNames[i]), "#%d is broken", i + 1);
+      Serial.printf("Ringtone %d could not be read: %s\n", i + 1, RINGTONES[i]);
+    }
+  }
 
   if (wifiConfigured) {
     WiFi.mode(WIFI_STA);
@@ -429,7 +540,7 @@ void loop() {
   if (key) handleKey(key);
   checkAlarm();
   updateTimers();
-  updateBuzzer();
+  updateMelody();
   draw();
   delay(2);
 }
