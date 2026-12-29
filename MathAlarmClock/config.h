@@ -17,8 +17,10 @@
 // Driven through an S8050 transistor (see README). GPIO 2 also has the
 // board's blue LED on it, so the LED flickers while a melody plays.
 #define SPEAKER_PIN 2
-// 1 (quietest) to 10 (loudest). The volume stays the same the whole time.
-#define SPEAKER_VOLUME 10
+// Volume used until you change it in Settings (C, 3).
+// 1 (quietest) to 10 (loudest). Each step is about 3 dB.
+// The volume stays the same the whole time the alarm rings.
+#define DEFAULT_VOLUME 10
 // Silence between repeats of the melody while the alarm rings.
 #define RINGTONE_REPEAT_PAUSE_MS 800
 
