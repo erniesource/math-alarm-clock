@@ -13,12 +13,14 @@
 #define KEYPAD_ROW_PINS {42, 41, 40, 39}
 #define KEYPAD_COL_PINS {38, 1, 47, 3}
 
-// ---------- Buzzer ----------
-#define BUZZER_PIN 2
-// 0 = active buzzer (sealed black bottom, beeps on its own with power)
-// 1 = passive buzzer (green circuit board visible on the bottom)
-#define BUZZER_PASSIVE 0
-#define PASSIVE_BUZZER_FREQ_HZ 2700
+// ---------- Speaker ----------
+// Driven through an S8050 transistor (see README). GPIO 2 also has the
+// board's blue LED on it, so the LED flickers while a melody plays.
+#define SPEAKER_PIN 2
+// 1 (quietest) to 10 (loudest). The volume stays the same the whole time.
+#define SPEAKER_VOLUME 10
+// Silence between repeats of the melody while the alarm rings.
+#define RINGTONE_REPEAT_PAUSE_MS 800
 
 // ---------- Time ----------
 // US Eastern time with automatic daylight saving (EST/EDT).

@@ -2,3 +2,4 @@ MathAlarmClock/secrets.h
 build/
 test/t
 *.bin
+test/r

@@ -4,10 +4,11 @@ An alarm clock that only stops ringing when you solve a math problem on the keyp
 
 - 16x2 LCD shows the time in 12-hour format and the alarm time.
 - You set the alarm on the device with the 4x4 keypad. It is saved in flash, so it survives power loss.
-- When the alarm goes off, the buzzer beeps (faster and faster) and the LCD shows a problem like `(17+8)×6-34`.
-- A wrong answer shows the correct answer (`Wrong! Ans: 116`), then gives you a new problem. The buzzer keeps going.
+- When the alarm goes off, the speaker plays your chosen melody on repeat and the LCD shows a problem like `(17+8)×6-34`.
+- A wrong answer shows the correct answer (`Wrong! Ans: 116`), then gives you a new problem. The melody keeps playing.
 - Problems are "hard": 4 numbers, 3 operations, brackets that change the answer, and a whole-number answer from 1 to 999.
 - Time comes from the internet over WiFi (US Eastern, daylight saving handled automatically). Without WiFi you can set the clock by hand.
+- 6 built-in melodies to choose from on the keypad, and you can add your own.
 - After the first upload it runs from any USB phone charger or power bank.
 
 ## Parts
@@ -17,25 +18,18 @@ An alarm clock that only stops ringing when you solve a math problem on the keyp
 | Freenove ESP32-S3 board | The camera can stay attached. No camera pins are used. |
 | LCD1602 with I2C backpack | The LCD with a small board on the back that has 4 pins: GND, VCC, SDA, SCL. |
 | 4x4 membrane keypad | Flat keypad with a ribbon cable ending in 8 pins. |
-| Active buzzer | See "Finding the buzzer" below. |
+| Speaker | The small round speaker with 2 wires or pins. |
 | S8050 NPN transistor | Small black half-cylinder with 3 legs. |
+| 1N4001 diode | Small black cylinder with a grey stripe at one end. |
+| 10 µF capacitor | Small cylinder (usually blue or black) with a stripe on one side. |
 | 1 kΩ resistor | Bands: brown, black, red (4-band) or brown, black, black, brown (5-band). |
 | Breadboard and jumper wires | |
 
-### Finding the buzzer
+### Identifying the small parts
 
-The buzzer is a small black cylinder, about 12 mm across and 9 mm tall, with 2 legs on the bottom.
-
-- The top has a small hole in the middle. A new buzzer often has a white or yellow sticker over the top. You can peel it off for a louder sound.
-- One leg is longer than the other. The **long leg is +**. There is usually a `+` printed on the top too.
-- **Active buzzer** (the one this project expects): the bottom is filled with smooth black material, so you can't see any circuit board. It beeps by itself as soon as it gets power.
-- **Passive buzzer**: same shape, but you can see a green circuit board on the bottom. If you only have this one, set `BUZZER_PASSIVE` to `1` in `MathAlarmClock/config.h`.
-
-Quick test: hold the long leg to 5V and the short leg to GND. An active buzzer gives a steady beep. A passive buzzer only clicks.
-
-### Finding the transistor
-
-The kit has two transistors that look the same. Read the text on the flat face: you want **S8050** (NPN), not S8550. With the flat face toward you and the legs pointing down, the legs are **E B C** (emitter, base, collector) from left to right.
+- **Transistor:** the kit has two transistors that look the same. Read the text on the flat face: you want **S8050** (NPN), not S8550. With the flat face toward you and the legs pointing down, the legs are **E B C** (emitter, base, collector) from left to right.
+- **Diode:** the end with the grey stripe is the cathode. It must face **5V** (see the circuit below). If it's backwards it shorts 5V through the transistor.
+- **Capacitor:** the stripe on the side marks the **−** leg, which is also the shorter leg. The − leg goes to GND.
 
 ## Wiring
 
@@ -65,16 +59,22 @@ Hold the keypad with the keys facing you and the cable at the bottom. The 8 pins
 | 7 (col 3) | GPIO 47 |
 | 8 (col 4) | GPIO 3 |
 
-### Buzzer circuit
+### Speaker circuit
 
-The transistor works as a switch so the ESP32 pin doesn't have to power the buzzer directly.
+This is the same circuit as Freenove's tutorial (Chapter 29, "Play SD card music"), with GPIO 2 instead of GPIO 14. The transistor works as a switch so the ESP32 pin doesn't have to power the speaker directly.
 
 ```
 GPIO 2 ──[1 kΩ]── B (S8050 middle leg)
-                  E (S8050 left leg)  ── GND
-                  C (S8050 right leg) ── buzzer short leg (-)
-5V ───────────────────────────────────── buzzer long leg (+)
+                  E (S8050 left leg)  ─────────────── GND
+                  C (S8050 right leg) ──┬── speaker wire 2
+                                        ├── diode plain end
+                                        └── capacitor + (long leg)
+5V ───────────────────────────────┬──────── speaker wire 1
+                                  └──────── diode striped end
+GND ─────────────────────────────────────── capacitor − (striped side)
 ```
+
+The speaker works either way round. The board's blue LED is also on GPIO 2, so it flickers while a melody plays.
 
 ## Software setup (one time, on your computer)
 
@@ -99,7 +99,9 @@ After uploading, unplug from the computer and plug the board into any USB charge
 
 | Screen | Keys |
 |---|---|
-| Clock | `A` set alarm, `B` alarm on/off, `C` set clock by hand, `D` test the alarm |
+| Clock | `A` set alarm, `B` alarm on/off, `C` settings, `D` test the alarm |
+| Settings | `1` choose ringtone, `2` set the clock by hand, `D` back |
+| Choosing a ringtone | `A` next, `B` previous, `C` play/stop a preview, `#` save, `D` cancel |
 | Setting a time | Type 4 digits as HHMM (for example `0630`), `A` switches AM/PM, `*` backspace, `#` save, `D` cancel |
 | Ringing | Type the answer, `*` backspace, `#` submit. All other keys are ignored. |
 
@@ -107,18 +109,36 @@ Setting an alarm also turns it on. The alarm repeats every day until you turn it
 
 Problems use normal order of operations: brackets first, then × and ÷, then + and −, left to right.
 
+## Ringtones
+
+Built in: Classic Beep, Rising, Ode to Joy, Fur Elise, Mountain King (In the Hall of the Mountain King) and Entertainer.
+
+The melodies are stored as text in the RTTTL format (the old Nokia ringtone format) in `MathAlarmClock/ringtones.h`. To add one:
+
+1. Search the web for "*song name* RTTTL" and copy the text. It looks like `Name:d=4,o=5,b=120:8c6,8e6,4g6,...`.
+2. Paste it as a new line in the list in `ringtones.h`, in double quotes with a comma at the end.
+3. Upload again, then pick it with `C`, `1`.
+
+The part before the first `:` is the name shown on the LCD (up to 16 characters). Each song can have up to 128 notes. If a ringtone has a typo, it shows up in the menu as "#N is broken", and the alarm plays Classic Beep instead, so the alarm is never silent.
+
+The volume stays the same the whole time the alarm rings. To change it, set `SPEAKER_VOLUME` (1 to 10) in `config.h`.
+
 ## Troubleshooting
 
 - **LCD backlight is on but no text:** turn the small blue screw (contrast) on the back of the LCD with a screwdriver.
 - **LCD shows nothing at all:** check SDA/SCL. The Arduino Serial Monitor (115200 baud) prints the LCD address it found.
 - **Wrong keys come up:** the keypad cable might be reversed. Flip the 8 wires, or change the pin order in `config.h`. The Serial Monitor prints every key press.
+- **No sound:** check the transistor is the S8050 and its legs are the right way round. The blue LED on the board should flicker while a melody plays. If it does, the problem is in the speaker circuit.
 - **Stuck on "Connecting WiFi":** check `secrets.h`. The ESP32 only supports 2.4 GHz WiFi.
 
 ## Tests
 
-The problem generator is plain C++ and has tests that run on a computer:
+The problem generator and the ringtone parser are plain C++ and have tests that run on a computer:
 
 ```
 cd test
 g++ -std=c++17 -I../MathAlarmClock test_math_problem.cpp ../MathAlarmClock/math_problem.cpp -o t && ./t
+g++ -std=c++17 -I../MathAlarmClock test_ringtone.cpp ../MathAlarmClock/ringtone.cpp -o r && ./r
 ```
+
+Run the ringtone test after adding your own melodies to check they're valid.
