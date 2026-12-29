@@ -1,0 +1,4 @@
+MathAlarmClock/secrets.h
+build/
+test/t
+*.bin
