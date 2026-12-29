@@ -31,6 +31,9 @@
 #define NTP_SERVER_2 "time.nist.gov"
 
 // ---------- Alarm behavior ----------
+// Used until you change it in Settings (C, 4).
+// EASY, MEDIUM, HARD, VERY_HARD or BRAIN_MELT
+#define DEFAULT_DIFFICULTY HARD
 // How long "Wrong! Ans: ..." stays on screen before the next problem.
 #define WRONG_MESSAGE_MS 3000
 #define CORRECT_MESSAGE_MS 3000

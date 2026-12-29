@@ -3,7 +3,8 @@
 //
 // Keys on the clock screen:
 //   A = set alarm   B = alarm on/off   C = settings   D = test alarm
-// Settings:               1 = choose ringtone, 2 = set clock manually, 3 = volume, D = back
+// Settings:               1 = ringtone, 2 = set clock manually, 3 = volume, 4 = difficulty, D = back
+// Difficulty:             A = next, B = previous, C = show an example, # = save, D = cancel
 // Volume:                 A = louder, B = quieter, C = play/stop, # = save, D = cancel
 // Choosing a ringtone:    A = next, B = previous, C = play/stop, # = save, D = cancel
 // While entering a time:  digits = HHMM, A = AM/PM, * = backspace, # = save, D = cancel
@@ -66,6 +67,7 @@ enum class Mode {
   Settings,
   PickRingtone,
   PickVolume,
+  PickDifficulty,
   SetAlarm,
   SetClock,
   Ringing,
@@ -84,6 +86,12 @@ char entry[5];
 int entryLen = 0;
 bool entryPm = false;
 unsigned long invalidUntilMs = 0;
+
+// Difficulty
+int difficulty = DEFAULT_DIFFICULTY;  // saved choice
+int pickDifficulty = DEFAULT_DIFFICULTY;
+bool showExample = false;
+MathProblem example;
 
 // Ringing
 MathProblem problem;
@@ -228,7 +236,7 @@ void updateMelody() {
 // ---------------------------------------------------------------------------
 
 void newProblem() {
-  generateHardProblem(problem, hardwareRandom);
+  generateProblem(problem, difficulty, hardwareRandom);
   answerLen = 0;
   answer[0] = '\0';
   Serial.printf("Problem: %s = %d\n", problem.text, problem.answer);
@@ -378,6 +386,24 @@ void handleVolumeKey(char key) {
   }
 }
 
+void handleDifficultyKey(char key) {
+  if (key == 'A' || key == 'B') {
+    pickDifficulty = (pickDifficulty + (key == 'A' ? 1 : DIFFICULTY_COUNT - 1)) % DIFFICULTY_COUNT;
+    showExample = false;
+  } else if (key == 'C') {
+    generateProblem(example, pickDifficulty, hardwareRandom);  // new one each press
+    showExample = true;
+    Serial.printf("Example: %s = %d\n", example.text, example.answer);
+  } else if (key == '#') {
+    difficulty = pickDifficulty;
+    prefs.putUChar("difficulty", difficulty);
+    Serial.printf("Difficulty set to %s\n", difficultyName(difficulty));
+    mode = Mode::Clock;
+  } else if (key == 'D') {
+    mode = Mode::Clock;
+  }
+}
+
 void handleKey(char key) {
   Serial.printf("Key: %c\n", key);
   switch (mode) {
@@ -397,6 +423,10 @@ void handleKey(char key) {
       else if (key == '3') {
         pickVolume = volume;
         mode = Mode::PickVolume;
+      } else if (key == '4') {
+        pickDifficulty = difficulty;
+        showExample = false;
+        mode = Mode::PickDifficulty;
       }
       else if (key == 'D') mode = Mode::Clock;
       break;
@@ -405,6 +435,9 @@ void handleKey(char key) {
       break;
     case Mode::PickVolume:
       handleVolumeKey(key);
+      break;
+    case Mode::PickDifficulty:
+      handleDifficultyKey(key);
       break;
     case Mode::SetAlarm:
     case Mode::SetClock:
@@ -432,7 +465,7 @@ void updateTimers() {
 // Display
 // ---------------------------------------------------------------------------
 
-void problemForLcd(char *out) {
+void problemForLcd(char *out, const MathProblem &problem = ::problem) {
   for (const char *p = problem.text; *p; p++) {
     *out++ = *p == '*' ? TIMES_CHAR : (*p == '/' ? DIVIDE_CHAR : *p);
   }
@@ -467,7 +500,7 @@ void draw() {
 
     case Mode::Settings:
       showLine(0, "1 Ringtone 3 Vol");
-      showLine(1, "2 Set clock");
+      showLine(1, "2 Clock 4 Level");
       break;
 
     case Mode::PickRingtone:
@@ -481,6 +514,17 @@ void draw() {
       snprintf(line, sizeof(line), "Volume: %d/10", pickVolume);
       showLine(0, line);
       showLine(1, melodyPlaying ? "A+ B- C:stop #OK" : "A+ B- C:play #OK");
+      break;
+
+    case Mode::PickDifficulty:
+      if (showExample) {
+        problemForLcd(line, example);
+        showLine(0, line);
+      } else {
+        showLine(0, difficultyName(pickDifficulty));
+      }
+      snprintf(line, sizeof(line), "%d/%d A/B C:ex #OK", pickDifficulty + 1, DIFFICULTY_COUNT);
+      showLine(1, line);
       break;
 
     case Mode::SetAlarm:
@@ -558,6 +602,8 @@ void setup() {
   alarmEnabled = prefs.getBool("enabled", false);
   volume = constrain(prefs.getUChar("volume", DEFAULT_VOLUME), 1, 10);
   setVolume(volume);
+  difficulty = prefs.getUChar("difficulty", DEFAULT_DIFFICULTY);
+  if (difficulty >= DIFFICULTY_COUNT) difficulty = DEFAULT_DIFFICULTY;
   ringtoneIndex = prefs.getUChar("ringtone", 0);
   if (ringtoneIndex >= RINGTONE_COUNT) ringtoneIndex = 0;  // list got shorter
 
