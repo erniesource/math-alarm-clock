@@ -6,7 +6,7 @@ An alarm clock that only stops ringing when you solve a math problem on the keyp
 - You set the alarm on the device with the 4x4 keypad. It is saved in flash, so it survives power loss.
 - When the alarm goes off, the speaker plays your chosen melody on repeat and the LCD shows a problem like `(17+8)×6-34`.
 - A wrong answer shows the correct answer (`Wrong! Ans: 116`), then gives you a new problem. The melody keeps playing.
-- Problems are "hard": 4 numbers, 3 operations, brackets that change the answer, and a whole-number answer from 1 to 999.
+- 5 difficulty levels, from one-step problems to "Brain Melt". The default is Hard: 4 numbers, 3 operations and brackets that change the answer.
 - Time comes from the internet over WiFi (US Eastern, daylight saving handled automatically). Without WiFi you can set the clock by hand.
 - 6 built-in melodies to choose from on the keypad, and you can add your own.
 - After the first upload it runs from any USB phone charger or power bank.
@@ -102,7 +102,8 @@ After uploading, unplug from the computer and plug the board into any USB charge
 | Screen | Keys |
 |---|---|
 | Clock | `A` set alarm, `B` alarm on/off, `C` settings, `D` test the alarm |
-| Settings | `1` choose ringtone, `2` set the clock by hand, `3` volume, `D` back |
+| Settings | `1` choose ringtone, `2` set the clock by hand, `3` volume, `4` difficulty, `D` back |
+| Difficulty | `A` next, `B` previous, `C` show an example problem (press again for another), `#` save, `D` cancel |
 | Volume | `A` louder, `B` quieter, `C` play/stop a preview, `#` save, `D` cancel |
 | Choosing a ringtone | `A` next, `B` previous, `C` play/stop a preview, `#` save, `D` cancel |
 | Setting a time | Type 4 digits as HHMM (for example `0630`), `A` switches AM/PM, `*` backspace, `#` save, `D` cancel |
@@ -111,6 +112,18 @@ After uploading, unplug from the computer and plug the board into any USB charge
 Setting an alarm also turns it on. The alarm repeats every day until you turn it off with `B`.
 
 Problems use normal order of operations: brackets first, then × and ÷, then + and −, left to right.
+
+## Difficulty levels
+
+Change the level with `C`, `4`. It is saved in flash. Every level uses whole numbers only: no step goes below zero, divisions always come out even, and any brackets change the answer.
+
+| Level | Problems | Example | Rough time |
+|---|---|---|---|
+| Easy | 1 operation, numbers up to 50 | `36÷6` | a few seconds |
+| Medium | 2 operations | `12×(16-12)` | 5-15 s |
+| Hard (default) | 4 numbers, 3 operations, brackets | `23+(19-11)×3` | 15-30 s |
+| Very Hard | 5 numbers, 4 operations, always both × and ÷, sometimes nested brackets | `13×(7-24÷8)+25` | 30-60 s |
+| Brain Melt | Numbers up to 99, products up to 2500 (like 23×37), answers up to 9999 | `17×(56÷2+91)` | a minute or more |
 
 ## Ringtones
 
@@ -137,7 +150,7 @@ The volume stays the same the whole time the alarm rings. Change it with `C`, `3
 
 ## Tests
 
-The problem generator and the ringtone parser are plain C++ and have tests that run on a computer:
+The problem generator (all 5 levels) and the ringtone parser are plain C++ and have tests that run on a computer:
 
 ```
 cd test
