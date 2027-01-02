@@ -11,12 +11,9 @@ An alarm clock that only stops ringing when you solve a math problem on the keyp
 - 6 built-in melodies to choose from on the keypad, and you can add your own.
 - After the first upload it runs from any USB phone charger or power bank.
 
-## Demo
+## 1-Minute Demo
 
-<!-- To add the video: edit this file on GitHub, delete the placeholder line below,
-     and drag the video file into the editor on that line. GitHub uploads it and
-     inserts a https://github.com/user-attachments/assets/... link that plays inline. -->
-VIDEO_LINK_HERE
+[![Math Alarm Clock demo](https://img.youtube.com/vi/MpsEhLOX19g/0.jpg)](https://www.youtube.com/watch?v=MpsEhLOX19g)
 
 The alarm goes off, a problem appears on the LCD, and the melody keeps playing until the right answer is typed on the keypad.
 
